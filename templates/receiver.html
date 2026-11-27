@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="card">
+  <h2>本地收信端行为规则</h2>
+  <p>收信端监听 <strong>{{ smtp_port }}</strong> 端口。按地址配置行为，<code>*</code> 为默认规则；无规则时正常收妥。</p>
+  <table>
+    <thead><tr><th>地址</th><th>行为</th><th></th></tr></thead>
+    <tbody>
+      {% for rule in rules %}
+      <tr>
+        <td>{{ rule.address }}</td>
+        <td>{{ behavior_labels[rule.behavior] }}</td>
+        <td>
+          <form method="post" class="inline"
+                action="{{ url_for('delete_rule', rule_id=rule.id) }}">
+            <button type="submit">删除</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  <form method="post" action="{{ url_for('save_rule') }}" class="inline">
+    <input type="text" name="address" placeholder="地址或 *" required>
+    <select name="behavior">
+      {% for b in behaviors %}
+      <option value="{{ b }}">{{ behavior_labels[b] }}</option>
+      {% endfor %}
+    </select>
+    <button type="submit">保存规则</button>
+  </form>
+</section>
+
+<section class="card">
+  <h2>实收记录（收信端记账）</h2>
+  <p class="hint">值班员核实待核实地址时对照此表：有记录可确认收妥；确认无记录才恢复待投。</p>
+  {% if log %}
+  <table>
+    <thead><tr><th>#</th><th>时间</th><th>收件地址</th><th>发件人</th>
+      <th>收信端行为</th><th>回了 250？</th><th>正文摘要</th></tr></thead>
+    <tbody>
+      {% for e in log %}
+      <tr>
+        <td>{{ e.id }}</td>
+        <td>{{ e.received_at }}</td>
+        <td>{{ e.address }}</td>
+        <td>{{ e.mail_from or '—' }}</td>
+        <td>{{ behavior_labels.get(e.behavior, e.behavior) }}</td>
+        <td>{{ '是' if e.reply_sent else '否（收妥后断开）' }}</td>
+        <td class="snippet">{{ e.body[:40] }}{% if e.body|length > 40 %}…{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p>暂无实收记录。</p>
+  {% endif %}
+</section>
+{% endblock %}

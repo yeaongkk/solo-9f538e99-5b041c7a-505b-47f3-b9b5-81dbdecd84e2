@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="card">
+  <h2>信件 #{{ msg.id }}</h2>
+  <p><strong>登记时间：</strong>{{ msg.created_at }}　<strong>投递目标：</strong>{{ target }}</p>
+  <pre class="body">{{ msg.body }}</pre>
+  <form method="post" action="{{ url_for('update_settings', message_id=msg.id) }}" class="inline">
+    本轮最多发送的正文份数
+    <input type="number" name="max_copies" min="1" value="{{ msg.max_copies }}">
+    待核实地址数上限
+    <input type="number" name="unverified_limit" min="0" value="{{ msg.unverified_limit }}">
+    <button type="submit">更新额度</button>
+  </form>
+  <form method="post" action="{{ url_for('start_round', message_id=msg.id) }}">
+    <button type="submit" class="primary">开始本轮投递</button>
+    <span class="hint">只投向待投地址发正文；发前保证即使答复丢失，待核实数也不超限。</span>
+  </form>
+</section>
+
+<section class="card">
+  <h2>逐地址状态</h2>
+  <table>
+    <thead>
+      <tr><th>#</th><th>地址</th><th>状态</th><th>尝试次数</th>
+          <th>最近结果</th><th>最近尝试时间</th><th>实收对照 / 核实操作</th></tr>
+    </thead>
+    <tbody>
+      {% for r in recipients %}
+      <tr>
+        <td>{{ r.id }}</td>
+        <td>{{ r.address }}</td>
+        <td><span class="badge {{ r.state }}">{{ state_labels[r.state] }}</span></td>
+        <td>{{ r.attempts }}</td>
+        <td>{{ result_labels.get(r.last_result, r.last_result or '—') }}</td>
+        <td>{{ r.last_attempt_at or '—' }}</td>
+        <td>
+          {% if r.state == 'unverified' %}
+            {% set hint = received_hints.get(r.id) %}
+            {% if hint and hint.c %}
+              <span class="hint ok">实收记录有 {{ hint.c }} 条（最近 {{ hint.last }}）</span>
+            {% else %}
+              <span class="hint warn">实收记录中未找到该地址正文</span>
+            {% endif %}
+            <form method="post" class="inline"
+                  action="{{ url_for('verify_recipient', recipient_id=r.id) }}">
+              <button name="action" value="delivered" type="submit">确认收妥</button>
+              <button name="action" value="pending" type="submit">证实未收到，恢复待投</button>
+            </form>
+          {% else %}—{% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+
+<section class="card" id="rounds">
+  <h2>投递轮次</h2>
+  {% if rounds %}
+    {% for ro in rounds %}
+    <div class="round">
+      <h3>第 {{ ro.id }} 轮　{{ ro.started_at }} ～ {{ ro.finished_at or '…' }}</h3>
+      <p>
+        本轮正文发送份数：<strong>{{ ro.copies_sent }}</strong>
+        （份数额度 {{ ro.max_copies }}，待核实上限 {{ ro.unverified_limit }}）
+        {% if ro.stop_reason %}<span class="hint warn">{{ ro.stop_reason }}</span>{% endif %}
+      </p>
+      <table>
+        <thead><tr><th>地址</th><th>本轮结果</th><th>说明</th></tr></thead>
+        <tbody>
+          {% for rr in results_by_round.get(ro.id, []) %}
+          <tr>
+            <td>{{ rr.address }}</td>
+            <td><span class="badge r-{{ rr.result }}">{{ result_labels.get(rr.result, rr.result) }}</span></td>
+            <td>{{ rr.detail or '' }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endfor %}
+  {% else %}
+  <p>还没有跑过投递轮次。</p>
+  {% endif %}
+</section>
+{% endblock %}

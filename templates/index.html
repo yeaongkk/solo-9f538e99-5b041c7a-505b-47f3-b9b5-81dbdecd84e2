@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="card">
+  <h2>登记新信</h2>
+  <form method="post" action="{{ url_for('create_message') }}">
+    <label>正文
+      <textarea name="body" rows="5" required
+        placeholder="这封信要投递的正文"></textarea>
+    </label>
+    <label>收件地址（每行一个，或用逗号/空格分隔）
+      <textarea name="addresses" rows="4" required
+        placeholder="alice@lab.local&#10;bob@lab.local"></textarea>
+    </label>
+    <div class="row">
+      <label>本轮最多发送的正文份数
+        <input type="number" name="max_copies" min="1" value="10" required>
+      </label>
+      <label>这封信的待核实地址数上限
+        <input type="number" name="unverified_limit" min="0" value="1" required>
+      </label>
+    </div>
+    <button type="submit">登记信件</button>
+  </form>
+</section>
+
+<section class="card">
+  <h2>信件列表</h2>
+  {% if messages %}
+  <table>
+    <thead>
+      <tr>
+        <th>#</th><th>登记时间</th><th>正文摘要</th>
+        <th>份数额度/轮</th><th>待核实上限</th>
+        <th>待投</th><th>待核实</th><th>已收妥</th><th>永久拒收</th><th></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for m in messages %}
+      <tr>
+        <td>{{ m.id }}</td>
+        <td>{{ m.created_at }}</td>
+        <td class="snippet">{{ m.body[:40] }}{% if m.body|length > 40 %}…{% endif %}</td>
+        <td>{{ m.max_copies }}</td>
+        <td>{{ m.unverified_limit }}</td>
+        <td><span class="badge pending">{{ m.pending or 0 }}</span></td>
+        <td><span class="badge unverified">{{ m.unverified or 0 }}</span></td>
+        <td><span class="badge delivered">{{ m.delivered or 0 }}</span></td>
+        <td><span class="badge rejected">{{ m.rejected or 0 }}</span></td>
+        <td><a href="{{ url_for('message_detail', message_id=m.id) }}">投递详情</a></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p>还没有信件，先登记一封。</p>
+  {% endif %}
+</section>
+{% endblock %}

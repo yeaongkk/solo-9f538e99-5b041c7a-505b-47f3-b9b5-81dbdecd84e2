@@ -1,0 +1,19 @@
+services:
+  drill:
+    build: .
+    container_name: smtp-drill
+    ports:
+      - "5000:5000"   # 演练网页
+      - "2525:2525"   # 本地收信端（也可用外部 SMTP 客户端直连测试）
+    environment:
+      PORT: "5000"
+      SMTP_PORT: "2525"
+      SMTP_TARGET_HOST: "127.0.0.1"
+      SMTP_TARGET_PORT: "2525"
+      DATA_DIR: /app/data
+    volumes:
+      - drill-data:/app/data   # SQLite 落盘，重启/重建容器后投递状态保留
+    restart: unless-stopped
+
+volumes:
+  drill-data:
