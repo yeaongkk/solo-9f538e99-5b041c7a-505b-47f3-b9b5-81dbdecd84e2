@@ -38,6 +38,7 @@
             {% set hint = received_hints.get(r.id) %}
             {% if hint and hint.c %}
               <span class="hint ok">实收记录有 {{ hint.c }} 条（最近 {{ hint.last }}）</span>
+              <div class="hint">按原封套地址 {{ r.address }} 核对</div>
             {% else %}
               <span class="hint warn">实收记录中未找到该地址正文</span>
             {% endif %}

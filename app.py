@@ -9,6 +9,7 @@ import threading
 from flask import (Flask, abort, flash, redirect, render_template, request,
                    url_for)
 
+import aliases
 from db import get_db, init_db
 from delivery import run_round
 from smtp_receiver import BEHAVIOR_LABELS, BEHAVIORS, start_receiver
@@ -137,14 +138,19 @@ def message_detail(message_id):
             " JOIN rounds ro ON ro.id = rr.round_id"
             " WHERE ro.message_id=? ORDER BY rr.id",
             (message_id,)).fetchall()
-        # 给每个待核实地址查一条实收记录对照，供值班员人工判断
+        # 给每个待核实地址查一条实收记录对照，供值班员人工判断：
+        # 即便别名/组后来改组，也按原封套地址找回命中过的实收记录。
+        # 正文按换行归一化后比较（发送端上线路时把 LF 转成了 CRLF）。
+        body_key = msg["body"].replace("\r", "")
         received_hints = {}
         for r in recipients:
             if r["state"] == "unverified":
                 row = conn.execute(
-                    "SELECT COUNT(*) AS c, MAX(received_at) AS last"
-                    " FROM received_log WHERE address=? AND body=?",
-                    (r["address"], msg["body"])).fetchone()
+                    "SELECT COUNT(*) AS c, MAX(r.received_at) AS last"
+                    " FROM received_log r"
+                    " JOIN received_envelopes e ON e.received_id = r.id"
+                    " WHERE e.envelope=? AND replace(r.body, char(13), '')=?",
+                    (r["address"], body_key)).fetchone()
                 received_hints[r["id"]] = row
     results_by_round = {}
     for rr in results:
@@ -218,6 +224,19 @@ def verify_recipient(recipient_id):
     return redirect(url_for("message_detail", message_id=mid))
 
 
+def _load_groups():
+    with get_db() as conn:
+        groups = conn.execute(
+            "SELECT * FROM mail_groups ORDER BY address").fetchall()
+        members = conn.execute(
+            "SELECT * FROM group_members ORDER BY group_id, position, id"
+        ).fetchall()
+    by_group = {}
+    for m in members:
+        by_group.setdefault(m["group_id"], []).append(m)
+    return groups, by_group
+
+
 @app.route("/receiver")
 def receiver_page():
     with get_db() as conn:
@@ -226,9 +245,70 @@ def receiver_page():
         ).fetchall()
         log = conn.execute(
             "SELECT * FROM received_log ORDER BY id DESC LIMIT 200").fetchall()
+        envelopes = []
+        if log:
+            marks = ",".join("?" * len(log))
+            envelopes = conn.execute(
+                "SELECT * FROM received_envelopes WHERE received_id IN (%s)"
+                " ORDER BY id" % marks,
+                [e["id"] for e in log]).fetchall()
+    envelopes_by_received = {}
+    for e in envelopes:
+        envelopes_by_received.setdefault(e["received_id"], []).append(
+            e["envelope"])
+    groups, members_by_group = _load_groups()
+    edit_id = request.args.get("edit", type=int)
+    edit_group, edit_members = None, []
+    if edit_id is not None:
+        with get_db() as conn:
+            edit_group, edit_members = aliases.load_group(conn, edit_id)
     return render_template(
         "receiver.html", rules=rules, log=log, behaviors=BEHAVIORS,
-        behavior_labels=BEHAVIOR_LABELS, smtp_port=SMTP_PORT)
+        behavior_labels=BEHAVIOR_LABELS, smtp_port=SMTP_PORT,
+        envelopes_by_received=envelopes_by_received,
+        groups=groups, members_by_group=members_by_group,
+        kind_labels=aliases.KIND_LABELS,
+        edit_group=edit_group, edit_members=edit_members)
+
+
+@app.post("/receiver/groups")
+def save_group():
+    address = request.form.get("address", "").strip()
+    kind = request.form.get("kind", "group")
+    members = request.form.get("members", "")
+    try:
+        with get_db() as conn:
+            aliases.save_group(conn, address, kind, members)
+    except aliases.GroupError as e:
+        flash("未保存：%s" % e.message)
+        return redirect(url_for("receiver_page"))
+    flash("已保存：%s（%s）" % (address, aliases.KIND_LABELS.get(kind, kind)))
+    return redirect(url_for("receiver_page"))
+
+
+@app.post("/receiver/groups/<int:group_id>/delete")
+def delete_group(group_id):
+    try:
+        with get_db() as conn:
+            aliases.delete_group(conn, group_id)
+    except aliases.GroupError as e:
+        flash("未删除：%s" % e.message)
+        return redirect(url_for("receiver_page"))
+    flash("组已删除")
+    return redirect(url_for("receiver_page"))
+
+
+@app.post("/receiver/expand")
+def expand_preview():
+    address = request.form.get("address", "").strip()
+    if not address:
+        flash("试查地址不能为空")
+        return redirect(url_for("receiver_page") + "#expand")
+    with get_db() as conn:
+        result = aliases.expand_address(conn, address)
+    return render_template(
+        "expand.html", result=result, address=address,
+        kind_labels=aliases.KIND_LABELS, smtp_port=SMTP_PORT)
 
 
 @app.post("/receiver/rules")

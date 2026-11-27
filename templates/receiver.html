@@ -3,6 +3,7 @@
 <section class="card">
   <h2>本地收信端行为规则</h2>
   <p>收信端监听 <strong>{{ smtp_port }}</strong> 端口。按地址配置行为，<code>*</code> 为默认规则；无规则时正常收妥。</p>
+  <p class="hint">别名/组的收信规则仍按 SMTP 封套地址判断（如 <code>team@lab.local</code>），与展开后的成员邮箱无关。</p>
   <table>
     <thead><tr><th>地址</th><th>行为</th><th></th></tr></thead>
     <tbody>
@@ -31,19 +32,96 @@
   </form>
 </section>
 
+<section class="card" id="groups">
+  <h2>别名 / 组</h2>
+  <p class="hint">
+    组地址本身就是 SMTP 封套收件地址。成员每行一个：实际邮箱直接写
+    <code>alice@lab.local</code>；引用其他组写 <code>@team@lab.local</code>。
+    保存前会完整校验，遇到空组、找不到被引用的组或成环时整条拒绝，原设置保持不变。
+  </p>
+  {% if groups %}
+  <table>
+    <thead><tr><th>组地址</th><th>类型</th><th>成员</th><th></th></tr></thead>
+    <tbody>
+      {% for g in groups %}
+      <tr>
+        <td>{{ g.address }}</td>
+        <td>{{ kind_labels.get(g.kind, g.kind) }}</td>
+        <td>
+          {% for m in members_by_group.get(g.id, []) %}
+            <div>{% if m.is_group %}@{% endif %}{{ m.member }}</div>
+          {% else %}
+            <span class="hint warn">（无成员）</span>
+          {% endfor %}
+        </td>
+        <td>
+          <a href="{{ url_for('receiver_page') }}?edit={{ g.id }}#groups">编辑</a>
+          <form method="post" class="inline"
+                action="{{ url_for('delete_group', group_id=g.id) }}">
+            <button type="submit">删除</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p>还没有别名或组。</p>
+  {% endif %}
+
+  <h3>{{ '编辑：' + edit_group.address if edit_group else '新建别名 / 组' }}</h3>
+  <form method="post" action="{{ url_for('save_group') }}">
+    {% if edit_group %}
+      <input type="hidden" name="address" value="{{ edit_group.address }}">
+      <p><strong>组地址：</strong>{{ edit_group.address }}</p>
+    {% else %}
+      <label>组地址（SMTP 封套地址）
+        <input type="text" name="address" placeholder="team@lab.local" required>
+      </label>
+    {% endif %}
+    <label>类型
+      <select name="kind">
+        <option value="group" {% if edit_group and edit_group.kind == 'group' %}selected{% endif %}>组</option>
+        <option value="alias" {% if edit_group and edit_group.kind == 'alias' %}selected{% endif %}>别名</option>
+      </select>
+    </label>
+    <label>成员（每行一个：邮箱，或 @组地址）
+      <textarea name="members" rows="5" placeholder="alice@lab.local&#10;@sales@lab.local">{% for m in edit_members %}{% if m[1] %}@{% endif %}{{ m[0] }}
+{% endfor %}</textarea>
+    </label>
+    <button type="submit" class="primary">保存</button>
+    {% if edit_group %}
+      <a href="{{ url_for('receiver_page') }}#groups">取消编辑</a>
+    {% endif %}
+  </form>
+</section>
+
+<section class="card" id="expand">
+  <h2>试查展开（与 SMTP 共用入口）</h2>
+  <p class="hint">输入封套地址试查实际读取的成员关系；SMTP 收信端在每次 RCPT TO 获准时走同一套展开逻辑。</p>
+  <form method="post" action="{{ url_for('expand_preview') }}" class="inline">
+    <input type="text" name="address" placeholder="team@lab.local" required>
+    <button type="submit">试查</button>
+  </form>
+</section>
+
 <section class="card">
   <h2>实收记录（收信端记账）</h2>
-  <p class="hint">值班员核实待核实地址时对照此表：有记录可确认收妥；确认无记录才恢复待投。</p>
+  <p class="hint">
+    按展开后的实际收件邮箱记账；一次 DATA 里同一邮箱无论经别名还是直投命中，
+    只记一条。命中的封套地址列在“封套地址”栏，改组/重启后仍可按原封套地址核实。
+  </p>
   {% if log %}
   <table>
-    <thead><tr><th>#</th><th>时间</th><th>收件地址</th><th>发件人</th>
-      <th>收信端行为</th><th>回了 250？</th><th>正文摘要</th></tr></thead>
+    <thead><tr><th>#</th><th>时间</th><th>实际收件邮箱</th><th>封套地址</th>
+      <th>发件人</th><th>收信端行为</th><th>回了 250？</th><th>正文摘要</th></tr></thead>
     <tbody>
       {% for e in log %}
       <tr>
         <td>{{ e.id }}</td>
         <td>{{ e.received_at }}</td>
-        <td>{{ e.address }}</td>
+        <td>{{ e.mailbox }}</td>
+        <td>{{ (envelopes_by_received.get(e.id) or [])|join('、') }}</td>
         <td>{{ e.mail_from or '—' }}</td>
         <td>{{ behavior_labels.get(e.behavior, e.behavior) }}</td>
         <td>{{ '是' if e.reply_sent else '否（收妥后断开）' }}</td>

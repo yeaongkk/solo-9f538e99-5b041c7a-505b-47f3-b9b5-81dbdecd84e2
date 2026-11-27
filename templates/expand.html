@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="card">
+  <h2>试查展开结果：{{ result.input }}</h2>
+  {% if result.kind == 'mailbox' %}
+    <p><span class="badge pending">直投邮箱</span>
+      库里没有这个别名/组，SMTP 按直投邮箱一条处理。</p>
+    <p>已展开邮箱：<strong>1</strong> 条</p>
+    <table>
+      <thead><tr><th>实际收件邮箱</th></tr></thead>
+      <tbody><tr><td>{{ result.mailboxes[0] }}</td></tr></tbody>
+    </table>
+    <p class="hint">批量试查时可用 SMTP 收信端直接连 {{ smtp_port }} 端口验证。</p>
+  {% elif result.status != 'ok' %}
+    <p><span class="badge unverified">{{ result.error }}</span></p>
+    <p class="hint">
+      实际读取的成员关系 {{ result.relations|length }} 条
+      （涉及组 {{ result.groups|length }} 个：{{ result.groups|join('、') or '—' }}）。
+      SMTP 收信端遇到同样的展开会暂拒该 RCPT TO（450），不会收下这封信。
+    </p>
+    {% if result.relations %}
+    <table>
+      <thead><tr><th>组</th><th>成员关系</th></tr></thead>
+      <tbody>
+        {% for rel in result.relations %}
+        <tr>
+          <td>{{ rel.group }}</td>
+          <td>{% if rel.is_group %}@{% endif %}{{ rel.member }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% endif %}
+  {% else %}
+    <p><span class="badge delivered">展开成功</span>
+      实际读取的成员关系 <strong>{{ result.relations|length }}</strong> 条，
+      已展开邮箱的条目数：<strong>{{ result.mailboxes|length }}</strong> 条。</p>
+    <h3>实际读取的成员关系</h3>
+    <table>
+      <thead><tr><th>组</th><th>成员关系</th></tr></thead>
+      <tbody>
+        {% for rel in result.relations %}
+        <tr>
+          <td>{{ rel.group }}</td>
+          <td>{% if rel.is_group %}@{% endif %}{{ rel.member }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    <h3>展开后的实际收件邮箱（{{ result.mailboxes|length }} 条）</h3>
+    <table>
+      <thead><tr><th>#</th><th>邮箱</th></tr></thead>
+      <tbody>
+        {% for mb in result.mailboxes %}
+        <tr><td>{{ loop.index }}</td><td>{{ mb }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% endif %}
+  <p><a href="{{ url_for('receiver_page') }}#expand">返回收信页继续试查</a></p>
+</section>
+{% endblock %}
